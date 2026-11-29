@@ -19,6 +19,7 @@ def layout_ui_store():
         dcc.Location(id="ui-location", refresh="callback-nav"),
         dcc.Store(id="ui-store-env", data="prod"),
         dcc.Store(id="ui-store-user-name", storage_type="local"),
+        dcc.Store(id="ui-store-studio-draft"),
         dcc.Store(id="ui-store-dashboard"),
         dcc.Store(id="ui-store-query-run"),
         dcc.Store(id="ui-store-dismissed", storage_type="local", data=[]),

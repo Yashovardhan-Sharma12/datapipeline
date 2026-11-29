@@ -51,6 +51,8 @@ def func_contentgen_review(state, projects, steps, use_data):
 def func_contentgen_retry(run_id, run_by):
     key = quote(run_id, safe="")
     run = func_api_client_json("runner", f"/runs/{key}")["run"]
+    if run["trigger"] == "studio":
+        raise ValueError("Retry Studio runs from the Dev stage of their draft.")
     failed = func_ui_failed_run_step(run)
     steps = [step["step"] for step in run["steps"]]
     if failed and failed["step"] == "upload" and any(

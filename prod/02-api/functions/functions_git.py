@@ -30,6 +30,7 @@ from config import (
     GITHUB_WEB_URL,
     QUERY_HISTORY_LIMIT,
     TIMEZONE,
+    func_config_github_token,
 )
 from functions.functions_console import print_banner, print_detail, print_status
 from functions.functions_sql_execution import jobs, jobs_lock
@@ -97,6 +98,7 @@ def func_git_pull():
             print(pull_result.stdout.rstrip())
 
         print_status("SUCCESS", "Git pull completed successfully.")
+        return True
 
     except subprocess.CalledProcessError as exc:
         print_status("FAILED", f"Git pull failed with exit code {exc.returncode}")
@@ -226,7 +228,7 @@ def func_git_pull_request_info(repo, pull):
 def func_git_open_pull_requests(path):
     relative = func_git_query_relative(path)
     repo, _ = func_git_origin_repo()
-    token = os.getenv(GITHUB_TOKEN_ENV_NAME)
+    token = func_config_github_token()
     pulls = func_git_github_list(f"/repos/{repo}/pulls", token, state="open", base="main")
     return [
         func_git_pull_request_info(repo, pull)
@@ -246,9 +248,18 @@ def func_git_query_hash(sql):
     return hashlib.sha256(func_git_normalize_sql(sql).encode("utf-8")).hexdigest()
 
 
-def func_git_stage_query(worktree, relative, sql, base_hash):
+def func_git_stage_query(worktree, relative, sql, base_hash, *, create=False):
     target = worktree / relative
-    if not target.is_file() or not target.resolve().is_relative_to(worktree.resolve()) or target.is_symlink():
+    if not target.resolve().is_relative_to(worktree.resolve()) or target.is_symlink():
+        raise GitQueryError("The query path is outside the worktree", 409)
+    if create:
+        if func_git_query_filename_taken(target):
+            raise GitQueryError("A query with this filename already exists on main", 409)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(func_git_normalize_sql(sql).encode("utf-8"))
+        func_git_run(["add", "--", relative], worktree)
+        return
+    if not target.is_file():
         raise GitQueryError("The active query is missing from origin/main", 409)
     existing = target.read_bytes()
     original = existing.decode("utf-8-sig")
@@ -263,11 +274,15 @@ def func_git_stage_query(worktree, relative, sql, base_hash):
     func_git_run(["add", "--", relative], worktree)
 
 
-def func_git_open_query_pr(path, sql, title, run_by, base_hash=None):
+def func_git_query_filename_taken(target):
+    return target.parent.is_dir() and any(item.name.casefold() == target.name.casefold() for item in target.parent.iterdir())
+
+
+def func_git_open_query_pr(path, sql, title, run_by, base_hash=None, *, studio_branch=None, studio_conflicts=()):
     # ----------------------------------------------------------------
     # 1. Resolve Destination
     stem = re.sub(r"[^\w-]+", "-", path.stem, flags=re.ASCII).strip("-_") or "query"
-    branch = f"query-edit/{stem}-{datetime.now(TIMEZONE):%Y%m%d-%H%M}"
+    branch = studio_branch or f"query-edit/{stem}-{datetime.now(TIMEZONE):%Y%m%d-%H%M}"
     branch_ref = f"refs/heads/{branch}"
     relative = path.name
     log_message(f"Pull request started | branch={branch} | file={relative} | run_by={run_by}", 'INFO')
@@ -275,7 +290,7 @@ def func_git_open_query_pr(path, sql, title, run_by, base_hash=None):
     try:
         relative = func_git_query_relative(path)
         repo, https_origin = func_git_origin_repo()
-        token = os.getenv(GITHUB_TOKEN_ENV_NAME)
+        token = func_config_github_token()
         git_token = token if https_origin else None
         create_url = f"{GITHUB_WEB_URL}/{repo}/compare/main...{quote(branch, safe='/')}?expand=1"
 
@@ -291,7 +306,9 @@ def func_git_open_query_pr(path, sql, title, run_by, base_hash=None):
                 )
                 func_git_run(["worktree", "add", "--detach", str(worktree), "origin/main"], git_repo_path)
                 added = True
-                func_git_stage_query(worktree, relative, sql, base_hash)
+                if any(func_git_query_filename_taken(worktree / func_git_query_relative(other)) for other in studio_conflicts):
+                    raise GitQueryError("This query filename already produces a CSV in the other source", 409)
+                func_git_stage_query(worktree, relative, sql, base_hash, create=bool(studio_branch))
                 func_git_run(
                     ["-c", f"user.name={GIT_AUTHOR_NAME}", "-c", f"user.email={GIT_AUTHOR_EMAIL}",
                      "commit", "-m", title, "-m", f"Requested by {run_by}"],
@@ -305,6 +322,8 @@ def func_git_open_query_pr(path, sql, title, run_by, base_hash=None):
                 # ----------------------------------------------------------------
                 # 3. Open Pull Request
                 result = {"status": "branch_pushed", "branch": branch, "create_url": create_url}
+                if studio_branch:
+                    result.update(path=relative, repository=repo, commit=func_git_run(["rev-parse", "HEAD"], worktree).strip())
                 if token:
                     try:
                         pull = func_git_github_request(f"/repos/{repo}/pulls", token, payload={

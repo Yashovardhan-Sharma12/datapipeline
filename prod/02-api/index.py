@@ -8,7 +8,7 @@ log_message(f"File: {os.path.relpath(__file__)}", 'INFO')
 #%% Import Packages
 
 from dash import html, page_container
-from flask import render_template
+from flask import redirect, render_template
 
 from app import dash_app, flask_app as app, func_app_shutdown_scheduler, scheduler
 from config import DATAPIPELINE_HOST, DATAPIPELINE_PORT, ENV_NAME
@@ -21,7 +21,10 @@ from functions.functions_sql_execution import (
 from layouts.layouts_ui_header import layout_ui_header, layout_ui_header_context
 from layouts.layouts_ui_navigation import layout_ui_navigation
 from layouts.layouts_ui_store import layout_ui_store
-from routes.routes_contentgen import route_contentgen_proxy, route_contentgen_run
+from routes.routes_contentgen import (
+    route_contentgen_git_check_query, route_contentgen_git_pull, route_contentgen_proxy, route_contentgen_run,
+    route_contentgen_studio_query, route_contentgen_studio_schedule,
+)
 from routes.routes_downloads import (
     route_downloads_archive,
     route_downloads_by_environment,
@@ -74,6 +77,10 @@ func_refresh_migrate_history()
 app.add_url_rule("/legacy", "home", route_ui_home, methods=["GET"])
 if dash_app is None:
     app.add_url_rule("/", "legacy_home", route_ui_home, methods=["GET"])
+else:
+    @app.get("/definitions")
+    def route_studio_legacy():
+        return redirect("/studio")
 app.add_url_rule("/query-catalog", "query_catalog_endpoint", route_queries_catalog, methods=["GET"])
 app.add_url_rule("/queries/<source>/<filename>", view_func=route_queries_read, methods=["GET"])
 app.add_url_rule("/queries/test", view_func=route_queries_test, methods=["POST"])
@@ -84,6 +91,10 @@ app.add_url_rule("/download-output/<filename>", view_func=route_downloads_single
 app.add_url_rule("/desk-download/<env>", view_func=route_downloads_by_environment, methods=["GET"])
 app.add_url_rule("/run-contentgen", "run_contentgen_endpoint", route_contentgen_run, methods=["POST"])
 app.add_url_rule("/contentgen/<path:path>", view_func=route_contentgen_proxy, methods=["GET", "POST"])
+app.add_url_rule("/git/pull", view_func=route_contentgen_git_pull, methods=["POST"])
+app.add_url_rule("/git/check-query", view_func=route_contentgen_git_check_query, methods=["POST"])
+app.add_url_rule("/git/studio-query/<action>", view_func=route_contentgen_studio_query, methods=["POST"])
+app.add_url_rule("/git/studio-schedule", view_func=route_contentgen_studio_schedule, methods=["POST"])
 app.add_url_rule("/refresh-history", "refresh_history_endpoint", route_refresh_history, methods=["GET"])
 app.add_url_rule("/refresh-history/<job_id>", view_func=route_refresh_detail, methods=["GET"])
 app.add_url_rule("/run-sql", "run_sql_endpoint", route_queries_run_sql, methods=["POST"])

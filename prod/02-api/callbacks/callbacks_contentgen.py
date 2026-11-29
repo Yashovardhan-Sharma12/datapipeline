@@ -47,6 +47,12 @@ def callback_contentgen_load(state):
     if recent.get("completed_at"):
         latest_label += f" · {func_ui_time(recent['completed_at'], '%d %b %H:%M')}"
     next_label = f"Wait for the {func_ui_time(next_runs[0]['scheduled_for'], '%a %H:%M')} refresh" if next_runs else "Wait for the next refresh"
+    if "schedule" in state["errors"]:
+        next_label += " · Schedule unavailable"
+    elif not schedule.get("runner_enabled"):
+        next_label += " · Scheduled ContentGen is disabled"
+    elif not next_runs:
+        next_label += " · No refresh scheduled"
     errors = list(dict.fromkeys(state["errors"][key] for key in ("projects", "contentgen", "history") if key in state["errors"]))
     return (
         f"{env.title()} projects",

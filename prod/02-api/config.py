@@ -8,7 +8,10 @@ log_message(f"File: {os.path.relpath(__file__)}", 'INFO')
 #%% Import Packages
 from configparser import ConfigParser
 from pathlib import Path
+import subprocess
 from zoneinfo import ZoneInfo
+
+from dotenv import dotenv_values
 
 # ----------------------------------------------------------------------------------------------------------------------
 #%% Functions
@@ -32,6 +35,27 @@ def func_config_get(name, default=None):
     return os.getenv(name, config_values.get(name, default))
 
 
+def func_config_github_token():
+    return os.environ.get(GITHUB_TOKEN_ENV_NAME) or None
+
+
+def func_config_load_dotenv(folder):
+    path = folder / ".env"
+    tracked = subprocess.run(
+        ["git", "ls-files", "--error-unmatch", "--", ".env"], cwd=folder,
+        capture_output=True, check=False,
+    )
+    if tracked.returncode == 0:
+        log_message(f"Tracked .env file | file={path}", 'ERROR')
+        raise RuntimeError("Remove .env from the git index before starting the pipeline.")
+    values = dotenv_values(path, encoding="utf-8")
+    for key, value in values.items():
+        if value:
+            os.environ.setdefault(key, value)
+    if path.is_file():
+        log_message(f".env loaded | file={path} | keys={len(values)}", 'INFO')
+
+
 def func_config_find_repo(api_folder):
     for folder in api_folder.parents:
         if (folder / ".git").exists():
@@ -51,11 +75,23 @@ def func_config_find_environment(api_folder, repo_folder, env):
     return next((folder for folder in candidates if (folder / "01-queries").is_dir()), candidates[0])
 
 
+def func_config_for_environment(env):
+    return {**base_common, **base_settings.get(env, {}), **local_common, **local_settings.get(env, {})}
+
+
+def func_config_pipeline_url(env):
+    key = f"{env.upper()}_API_URL"
+    settings = func_config_for_environment(env)
+    port = DATAPIPELINE_PORT if env == ENV_NAME else settings.get("DATAPIPELINE_PORT", "8001" if env == "dev" else "8000")
+    return func_config_get(key, settings.get(key, f"http://127.0.0.1:{port}")).rstrip("/")
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 #%% Configure
 
 # Locate the checkout from this file in either src/<env>/02-api or <env>/02-api.
 API_FOLDER = Path(__file__).resolve().parent
+func_config_load_dotenv(API_FOLDER)
 REPO_FOLDER = func_config_find_repo(API_FOLDER)
 config_override = os.getenv("DATAPIPELINE_CONFIG_FILE")
 base_settings = func_config_read(API_FOLDER / "config.ini")
@@ -70,22 +106,25 @@ folder_hint = func_config_resolve_path(func_config_get("DATAPIPELINE_ENV_FOLDER"
 ENV_NAME = func_config_get("ENV_NAME", folder_hint.name).strip().casefold()
 if ENV_NAME not in {"prod", "dev"}:
     raise ValueError("Set ENV_NAME to prod or dev when the pipeline folder has a different name.")
-config_values = {
-    **base_common, **base_settings.get(ENV_NAME, {}),
-    **local_common, **local_settings.get(ENV_NAME, {}),
-}
+config_values = func_config_for_environment(ENV_NAME)
 ENV_FOLDER = func_config_resolve_path(func_config_get(
     "DATAPIPELINE_ENV_FOLDER", func_config_find_environment(API_FOLDER, REPO_FOLDER, ENV_NAME),
 ))
 
 DATAPIPELINE_HOST = func_config_get("DATAPIPELINE_HOST", "0.0.0.0")
 DATAPIPELINE_PORT = int(func_config_get("DATAPIPELINE_PORT", "8001" if ENV_NAME == "dev" else "8000"))
-PROD_API_URL = func_config_get("PROD_API_URL", "http://127.0.0.1:8000").rstrip("/")
-DEV_API_URL = func_config_get("DEV_API_URL", "http://127.0.0.1:8001").rstrip("/")
+PROD_API_URL = func_config_pipeline_url("prod")
+DEV_API_URL = func_config_pipeline_url("dev")
 RUNNER_URL = func_config_get("RUNNER_URL", "http://127.0.0.1:9100").rstrip("/")
 CONTENTGEN_API_URL = func_config_get("CONTENTGEN_API_URL", "http://127.0.0.1:9100").rstrip("/")
 CONTENTGEN_TIMEOUT_SECONDS = int(func_config_get("CONTENTGEN_TIMEOUT_SECONDS", "10"))
+STUDIO_API_TIMEOUT_SECONDS = float(func_config_get("STUDIO_API_TIMEOUT_SECONDS", "120"))
+STUDIO_RELEASE_TIMEOUT_SECONDS = float(func_config_get("STUDIO_RELEASE_TIMEOUT_SECONDS", "240"))
+STUDIO_CSV_MAX_BYTES = int(func_config_get("STUDIO_CSV_MAX_BYTES", str(16 * 1024 * 1024)))
 GITHUB_TOKEN_ENV_NAME = func_config_get("GITHUB_TOKEN_ENV_NAME", "GITHUB_TOKEN")
+log_message(
+    "Query pull requests on" if func_config_github_token() else f"Query pull requests off: {GITHUB_TOKEN_ENV_NAME} missing", 'INFO',
+)
 GITHUB_WEB_URL = func_config_get("DATAPIPELINE_GITHUB_URL", "https://github.com").rstrip("/")
 GITHUB_API_URL = func_config_get(
     "DATAPIPELINE_GITHUB_API_URL",

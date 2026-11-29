@@ -109,7 +109,7 @@ def layout_contentgen_project_options(projects, scheduled):
         names = ", ".join(step_labels[step] for step in project["steps"])
         info = project["reason"] or names
         if project["runnable"] and not project["enabled"]:
-            info += " · Prod runs open after the dev pilot"
+            info += f" · {project['env'].title()} runs are disabled in the runner's RUNNER_ENVS setting"
         options.append({
             "value": label,
             "disabled": disabled,
@@ -229,7 +229,8 @@ def layout_contentgen_run_detail(run, selected, log, *, retry=False):
             html.P(run["error"], className="small muted") if run.get("error") else None,
             html.Div([
                 html.Button(retry_label, id={"type": "contentgen-retry", "key": run["run_id"]},
-                            className="btn btn-sm", type="button") if retry and run["status"] == "failed" else None,
+                            className="btn btn-sm", type="button")
+                if retry and run["status"] == "failed" and run.get("trigger") != "studio" else None,
                 html.A("Full log", href=f"/contentgen/runs/{run['run_id']}/log/{selected}?full=1",
                        className="btn btn-sm btn-quiet") if selected and lines else None,
             ], className="row"),

@@ -22,8 +22,10 @@ from functions.functions_api_client import (
 
 # ----------------------------------------------------------------------------------------------------------------------
 #%% Configure
-step_labels = {"query": "Queries", "diagnostics": "Diagnostics", "content_gen": "Content generation", "upload": "Database upload"}
-step_colours = {"query": "query", "diagnostics": "diag", "content_gen": "gen", "upload": "up"}
+step_labels = {"query": "Queries", "diagnostics": "Diagnostics", "content_gen": "Content generation",
+               "upload": "Database upload", "upload_dev_module": "Dev module upload", "upload_prod_module": "Prod module upload"}
+step_colours = {"query": "query", "diagnostics": "diag", "content_gen": "gen", "upload": "up",
+                "upload_dev_module": "up", "upload_prod_module": "up"}
 status_labels = {
     "success": ("Finished", "ok"), "complete": ("Updated", "ok"), "running": ("Running", "run"),
     "completed_with_failures": ("Problem", "bad"), "failed": ("Failed", "bad"),
@@ -80,6 +82,7 @@ def func_ui_run_label(run):
         "scheduled": "After the scheduled refresh",
         "next_refresh": "After the next refresh",
         "retry": "Manual retry",
+        "studio": "Studio",
     }.get(run.get("trigger"), "Manual")
 
 

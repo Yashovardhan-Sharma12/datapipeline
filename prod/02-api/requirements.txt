@@ -5,3 +5,4 @@ Flask-Caching>=2,<3
 pandas
 sqlalchemy
 pyodbc
+python-dotenv==1.2.2

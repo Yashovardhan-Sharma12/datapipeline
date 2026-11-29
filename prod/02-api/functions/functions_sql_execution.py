@@ -74,14 +74,14 @@ class QueryNotFoundError(Exception):
 
 
 def func_sql_initialize_output():
-    """Prepare the output directory and validate the configured SQL folders."""
+    """Prepare the output directory and report missing query folders at startup."""
     OUTPUT_FOLDER.mkdir(parents=True, exist_ok=True)
 
     for source_config in QUERY_SOURCES.values():
         if not source_config["folder"].is_dir():
-            raise FileNotFoundError(
-                f"{source_config['label']} SQL source folder not found: "
-                f"{source_config['folder']}"
+            log_message(
+                f"{source_config['label']} SQL source folder not found: {source_config['folder']}",
+                'WARNING',
             )
 
 

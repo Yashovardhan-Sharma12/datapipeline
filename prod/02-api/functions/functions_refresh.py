@@ -460,6 +460,7 @@ def func_refresh_handoff(job_id, schedule, completed_at, status):
             "trigger": "scheduled",
             "refresh_job_id": job_id,
             "refresh_completed_at": completed_at,
+            "refresh_status": status,
             "run_by": "Scheduled refresh",
         })
 

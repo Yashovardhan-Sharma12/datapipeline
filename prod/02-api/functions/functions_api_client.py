@@ -7,9 +7,10 @@ log_message(f"File: {os.path.relpath(__file__)}", 'INFO')
 # ----------------------------------------------------------------------------------------------------------------------
 #%% Import Packages
 import json
+from ipaddress import ip_address
 from urllib import error as urllib_error
 from urllib import request as urllib_request
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from config import (
     API_DOWNLOAD_CHUNK_BYTES,
@@ -23,13 +24,28 @@ from config import (
 from functions.functions_console import print_banner, print_detail, print_status
 
 # ----------------------------------------------------------------------------------------------------------------------
+#%% Configure
+loopback_opener = urllib_request.build_opener(urllib_request.ProxyHandler({}))
+
+# ----------------------------------------------------------------------------------------------------------------------
 #%% Functions
 
 
 class ApiClientError(RuntimeError):
-    def __init__(self, message, status=503):
+    def __init__(self, message, status=503, details=None):
         super().__init__(message)
         self.status = status
+        self.details = details or []
+
+
+def func_api_client_send(outbound, timeout):
+    host = urlsplit(outbound.full_url).hostname
+    try:
+        loopback = ip_address(host).is_loopback
+    except ValueError:
+        loopback = host == "localhost"
+    open_request = loopback_opener.open if loopback else urllib_request.urlopen
+    return open_request(outbound, timeout=timeout)
 
 
 def func_api_client_open(service, path, *, method="GET", payload=None, params=None, download=False, timeout=None):
@@ -43,20 +59,31 @@ def func_api_client_open(service, path, *, method="GET", payload=None, params=No
         headers["Content-Type"] = "application/json"
     outbound = urllib_request.Request(url, data=data, headers=headers, method=method)
     try:
-        return urllib_request.urlopen(
+        return func_api_client_send(
             outbound, timeout=timeout or (API_DOWNLOAD_TIMEOUT_SECONDS if download else API_TIMEOUT_SECONDS),
         )
     except urllib_error.HTTPError as exc:
+        details = []
         with exc:
             try:
                 error = json.load(exc)
                 message = error.get("message") if isinstance(error, dict) else None
+                if service == "runner" and path.startswith("/studio/") and isinstance(error, dict):
+                    messages = error.get("details")
+                    if isinstance(messages, list) and all(isinstance(line, str) for line in messages):
+                        details = messages
             except (ValueError, OSError):
                 message = None
-        raise ApiClientError(message or f"{service} returned HTTP {exc.code}", exc.code) from exc
+        raise ApiClientError(message or f"{service} returned HTTP {exc.code}", exc.code, details) from exc
     except (OSError, urllib_error.URLError) as exc:
-        target = "ContentGen runner" if service == "runner" else f"{service.upper()} pipeline"
-        raise ApiClientError(f"{target} is unavailable") from exc
+        address = urlsplit(base)
+        host, port = address.hostname, address.port
+        endpoint = f"{host}:{port}" if port else host
+        if service == "runner":
+            message = f"ContentGen runner is unavailable at {endpoint}. Start contentgen_runner.py and check RUNNER_URL."
+        else:
+            message = f"{service.upper()} pipeline is unavailable at {endpoint}. Check {service.upper()}_API_URL and the pipeline port."
+        raise ApiClientError(message) from exc
 
 
 def func_api_client_json(service, path, **options):
@@ -105,7 +132,7 @@ def func_api_client_run_contentgen(include_diagnostics):
             method="POST"
         )
 
-        with urllib_request.urlopen(
+        with func_api_client_send(
             upstream_request,
             timeout=CONTENTGEN_TIMEOUT_SECONDS
         ) as upstream_response:

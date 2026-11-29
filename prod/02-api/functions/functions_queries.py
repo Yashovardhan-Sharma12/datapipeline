@@ -90,6 +90,12 @@ def func_queries_data(state, previous=None):
     # ----------------------------------------------------------------
     # 3. Return Table Rows
     sources, _ = responses["catalog"]
+    errors = list(dict.fromkeys(error for _, error in responses.values() if error))
+    if sources.get("total_query_count") == 0:
+        errors.append(
+            f"No active SQL files found for {env.title()}. Add the queries to the Customer or Colleague "
+            "01-active folder under 01-queries."
+        )
     csvs = {file["name"].casefold(): file for file in files}
     rows = []
     for source in sources.get("sources", []):
@@ -110,7 +116,7 @@ def func_queries_data(state, previous=None):
         "rows": rows, "scheduled_results": scheduled_results, "files": files, "manual_signature": manual_signature,
         "metadata_at": (state["now"] if need_metadata and not responses["files"][1]
                         else previous.get("metadata_at") if same_env else None),
-        "errors": [error for _, error in responses.values() if error],
+        "errors": errors,
     }
 
 

@@ -27,6 +27,7 @@ dash_app = None
 if REFRESH_DESK_UI_ENABLED:
     dash_app = Dash(
         __name__, server=flask_app, use_pages=True, pages_folder=str(PAGES_FOLDER),
+        suppress_callback_exceptions=True,  # Studio forms mount after their draft and input load.
         assets_folder=str(ASSETS_FOLDER), title="Refresh Desk", update_title=None,
         meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1, viewport-fit=cover"}],
     )

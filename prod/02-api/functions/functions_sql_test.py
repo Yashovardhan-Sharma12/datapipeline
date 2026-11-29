@@ -136,24 +136,24 @@ def func_sql_test_preview_sql(sql):
     return unguarded_drop_pattern.sub(func_sql_test_replace_drop, sql)
 
 
-def func_sql_test_fetch(cursor):
+def func_sql_test_fetch(cursor, row_limit=QUERY_TEST_ROW_LIMIT):
     columns = []
     while True:
         if cursor.description:
             columns = [column[0] for column in cursor.description]
-            rows = cursor.fetchmany(QUERY_TEST_ROW_LIMIT + 1)
+            rows = cursor.fetchmany(row_limit + 1)
             if rows:
                 return {
                     "status": "success",
                     "columns": columns,
-                    "rows": [[func_sql_test_json_value(value) for value in row] for row in rows[:QUERY_TEST_ROW_LIMIT]],
-                    "truncated": len(rows) > QUERY_TEST_ROW_LIMIT,
+                    "rows": [[func_sql_test_json_value(value) for value in row] for row in rows[:row_limit]],
+                    "truncated": len(rows) > row_limit,
                 }
         if not cursor.nextset():
             return {"status": "empty", "columns": columns, "rows": [], "error": func_sql_classify_error(None)}
 
 
-def func_sql_test_execute(source, filename, sql):
+def func_sql_test_execute(source, filename, sql, *, row_limit=QUERY_TEST_ROW_LIMIT):
     # ----------------------------------------------------------------
     # 1. Check SQL And Open An Isolated Connection
     test_id = str(uuid.uuid4())
@@ -177,7 +177,7 @@ def func_sql_test_execute(source, filename, sql):
                     connection.timeout = QUERY_TEST_TIMEOUT_SECONDS
                     with closing(connection.cursor()) as cursor:
                         cursor.execute(func_sql_test_preview_sql(sql))
-                        result = func_sql_test_fetch(cursor)
+                        result = func_sql_test_fetch(cursor, row_limit)
                 finally:
                     try:
                         connection.rollback()
